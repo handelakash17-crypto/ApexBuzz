@@ -1,15 +1,16 @@
 'use client';
 
-
 import { useEffect, useState, use, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { Zap } from 'lucide-react';
+import { Zap, Timer } from 'lucide-react';
 
 type Room = {
   id: string;
   status: string;
   winner_name: string | null;
+  current_question: string | null;
+  question_started_at: string | null;
 };
 
 function PlayContent({ roomId }: { roomId: string }) {
@@ -17,6 +18,7 @@ function PlayContent({ roomId }: { roomId: string }) {
   const playerName = searchParams.get('name') || 'Player';
   const [room, setRoom] = useState<Room | null>(null);
   const [buzzing, setBuzzing] = useState(false);
+  const [timeLeft, setTimeLeft] = useState<number>(30);
 
   useEffect(() => {
     const fetchRoom = async () => {
@@ -41,8 +43,25 @@ function PlayContent({ roomId }: { roomId: string }) {
     };
   }, [roomId]);
 
+  useEffect(() => {
+    if (!room?.question_started_at || room.status !== 'open' || room.winner_name) {
+      return;
+    }
+
+    const updateTimer = () => {
+      const startMs = new Date(room.question_started_at as string).getTime();
+      const elapsedSec = Math.floor((Date.now() - startMs) / 1000);
+      const remaining = Math.max(0, 30 - elapsedSec);
+      setTimeLeft(remaining);
+    };
+
+    updateTimer();
+    const interval = setInterval(updateTimer, 250);
+    return () => clearInterval(interval);
+  }, [room?.question_started_at, room?.status, room?.winner_name]);
+
   const pressBuzzer = async () => {
-    if (!room || room.status !== 'open' || room.winner_name || buzzing) return;
+    if (!room || room.status !== 'open' || room.winner_name || buzzing || timeLeft === 0) return;
     setBuzzing(true);
 
     await supabase
@@ -60,7 +79,7 @@ function PlayContent({ roomId }: { roomId: string }) {
 
   const isWinner = room?.winner_name === playerName;
   const isLockedByOther = room?.winner_name && room.winner_name !== playerName;
-  const isOpen = room?.status === 'open' && !room?.winner_name;
+  const isOpen = room?.status === 'open' && !room?.winner_name && timeLeft > 0;
 
   return (
     <main
@@ -73,7 +92,33 @@ function PlayContent({ roomId }: { roomId: string }) {
         <span className="text-slate-300 text-sm">Room: {roomId}</span>
       </div>
 
-      {/* Big Red Buzzer */}
+      <div className="w-full max-w-md space-y-4 text-center">
+        {room?.current_question && (
+          <div className="bg-slate-900/90 border border-slate-700 rounded-2xl p-5 shadow-lg space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-amber-400 font-semibold uppercase tracking-wider">
+                Live Question
+              </span>
+              {room.status === 'open' && !room.winner_name && (
+                <span
+                  className={`flex items-center gap-1 text-sm font-black tabular-nums px-2.5 py-0.5 rounded-full ${
+                    timeLeft <= 5
+                      ? 'bg-red-500/20 text-red-400 animate-pulse'
+                      : 'bg-emerald-500/20 text-emerald-400'
+                  }`}
+                >
+                  <Timer className="w-4 h-4" />
+                  {timeLeft}s
+                </span>
+              )}
+            </div>
+            <h2 className="text-xl font-bold text-white leading-snug">
+              {room.current_question}
+            </h2>
+          </div>
+        )}
+      </div>
+
       <div className="flex flex-col items-center gap-6">
         <button
           onClick={pressBuzzer}
@@ -87,14 +132,14 @@ function PlayContent({ roomId }: { roomId: string }) {
           }`}
         >
           <Zap className="w-16 h-16" />
-          <span>{isWinner ? 'FIRST!' : isOpen ? 'BUZZ!' : 'WAIT'}</span>
+          <span>{isWinner ? 'FIRST!' : isOpen ? 'BUZZ!' : timeLeft === 0 && room?.status === 'open' ? 'TIME UP' : 'WAIT'}</span>
         </button>
 
         <p className="text-center text-lg font-semibold min-h-[2rem]">
           {isWinner && '🔴 Red light is ON! Give your answer!'}
           {isLockedByOther && `🔒 ${room?.winner_name} buzzed first!`}
-          {isOpen && '🟢 Buzzer ready — press when the question ends!'}
-          {!isWinner && !isLockedByOther && !isOpen && 'Waiting for the host to unlock the buzzer...'}
+          {isOpen && '🟢 Buzzer ready — press when you know the answer!'}
+          {!isWinner && !isLockedByOther && !isOpen && (timeLeft === 0 && room?.status === 'open' ? '⏰ Time is up! Waiting for next question...' : 'Waiting for the host to display a question...')}
         </p>
       </div>
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, use, useRef, Suspense } from 'react';
 import { supabase } from '@/lib/supabase';
-import { Unlock, RotateCcw, Trophy, Zap, Check, X, Timer, Play, Pause } from 'lucide-react';
+import { Unlock, RotateCcw, Trophy, Zap, Check, X, Timer, Play, Pause, Send } from 'lucide-react';
 
 type Player = {
   id: string;
@@ -14,6 +14,8 @@ type Room = {
   id: string;
   status: string;
   winner_name: string | null;
+  current_question: string | null;
+  question_started_at: string | null;
 };
 
 const ROUNDS = [
@@ -27,8 +29,8 @@ function HostContent({ roomId }: { roomId: string }) {
   const [room, setRoom] = useState<Room | null>(null);
   const [players, setPlayers] = useState<Player[]>([]);
   const [selectedRound, setSelectedRound] = useState(ROUNDS[0]);
+  const [questionInput, setQuestionInput] = useState('');
 
-  // 30-second countdown timer
   const [timeLeft, setTimeLeft] = useState(30);
   const [timerRunning, setTimerRunning] = useState(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -41,7 +43,6 @@ function HostContent({ roomId }: { roomId: string }) {
     return audioCtxRef.current;
   };
 
-  // Classic Buzzer Sound
   const playBuzzerSound = () => {
     try {
       const ctx = getAudioCtx();
@@ -59,16 +60,15 @@ function HostContent({ roomId }: { roomId: string }) {
     } catch {}
   };
 
-  // Correct Answer Sound
   const playCorrectSound = () => {
     try {
       const ctx = getAudioCtx();
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(523.25, ctx.currentTime); // C5
-      osc.frequency.setValueAtTime(659.25, ctx.currentTime + 0.12); // E5
-      osc.frequency.setValueAtTime(783.99, ctx.currentTime + 0.24); // G5
+      osc.frequency.setValueAtTime(523.25, ctx.currentTime);
+      osc.frequency.setValueAtTime(659.25, ctx.currentTime + 0.12);
+      osc.frequency.setValueAtTime(783.99, ctx.currentTime + 0.24);
       gain.gain.setValueAtTime(0.25, ctx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
       osc.connect(gain);
@@ -78,7 +78,6 @@ function HostContent({ roomId }: { roomId: string }) {
     } catch {}
   };
 
-  // Wrong Answer Sound
   const playWrongSound = () => {
     try {
       const ctx = getAudioCtx();
@@ -96,7 +95,6 @@ function HostContent({ roomId }: { roomId: string }) {
     } catch {}
   };
 
-  // Tick Sound (for last 5 seconds)
   const playTickSound = () => {
     try {
       const ctx = getAudioCtx();
@@ -113,7 +111,6 @@ function HostContent({ roomId }: { roomId: string }) {
     } catch {}
   };
 
-  // Timer Logic
   useEffect(() => {
     if (!timerRunning) return;
     if (timeLeft === 0) {
@@ -174,21 +171,49 @@ function HostContent({ roomId }: { roomId: string }) {
     };
   }, [roomId]);
 
-  const unlockBuzzer = async () => {
+  const displayQuestion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!questionInput.trim()) return;
+
+    const now = new Date().toISOString();
     setTimeLeft(30);
-    setTimerRunning(false);
+    setTimerRunning(true);
+
     await supabase
       .from('rooms')
-      .update({ status: 'open', winner_name: null, winner_time: null })
+      .update({
+        current_question: questionInput.trim(),
+        question_started_at: now,
+        status: 'open',
+        winner_name: null,
+        winner_time: null,
+      })
+      .eq('id', roomId);
+  };
+
+  const unlockBuzzer = async () => {
+    const now = new Date().toISOString();
+    setTimeLeft(30);
+    setTimerRunning(true);
+    await supabase
+      .from('rooms')
+      .update({ status: 'open', winner_name: null, winner_time: null, question_started_at: now })
       .eq('id', roomId);
   };
 
   const resetBuzzer = async () => {
     setTimeLeft(30);
     setTimerRunning(false);
+    setQuestionInput('');
     await supabase
       .from('rooms')
-      .update({ status: 'waiting', winner_name: null, winner_time: null })
+      .update({
+        status: 'waiting',
+        winner_name: null,
+        winner_time: null,
+        current_question: null,
+        question_started_at: null,
+      })
       .eq('id', roomId);
   };
 
@@ -205,7 +230,6 @@ function HostContent({ roomId }: { roomId: string }) {
   return (
     <main className="min-h-screen bg-slate-950 text-white p-4 md:p-6">
       <div className="max-w-4xl mx-auto space-y-5">
-        {/* Header & Buzzer Controls */}
         <div className="flex flex-wrap items-center justify-between gap-4 bg-slate-900 border border-slate-800 p-5 rounded-2xl">
           <div>
             <p className="text-slate-400 text-xs uppercase tracking-wider">Room Code</p>
@@ -217,21 +241,44 @@ function HostContent({ roomId }: { roomId: string }) {
               className="flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 font-bold transition active:scale-95"
             >
               <Unlock className="w-5 h-5" />
-              Unlock Buzzer
+              Unlock Only
             </button>
             <button
               onClick={resetBuzzer}
               className="flex items-center gap-2 px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold transition active:scale-95"
             >
               <RotateCcw className="w-5 h-5" />
-              Reset
+              Clear & Reset
             </button>
           </div>
         </div>
 
-        {/* Round Selector & 30s Timer */}
+        <form
+          onSubmit={displayQuestion}
+          className="bg-slate-900 border border-slate-800 p-4 rounded-2xl space-y-3"
+        >
+          <label className="text-xs text-slate-400 font-semibold uppercase tracking-wider block">
+            Question Display (Auto-starts 30s Timer & Opens Buzzer)
+          </label>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <input
+              type="text"
+              placeholder="Type your quiz question here..."
+              value={questionInput}
+              onChange={(e) => setQuestionInput(e.target.value)}
+              className="flex-1 px-4 py-3 rounded-xl bg-slate-950 border border-slate-700 focus:border-amber-500 focus:outline-none text-white placeholder-slate-500"
+            />
+            <button
+              type="submit"
+              className="flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-bold transition active:scale-95"
+            >
+              <Send className="w-4 h-4" />
+              Display & Start
+            </button>
+          </div>
+        </form>
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Round Selector */}
           <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl space-y-3">
             <p className="text-xs text-slate-400 font-semibold uppercase tracking-wider">
               Select Round (Points: +{selectedRound.plus} / {selectedRound.minus})
@@ -253,7 +300,6 @@ function HostContent({ roomId }: { roomId: string }) {
             </div>
           </div>
 
-          {/* 30-Second Timer */}
           <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl flex items-center justify-between">
             <div className="flex items-center gap-3">
               <Timer className={`w-8 h-8 ${timeLeft <= 5 ? 'text-red-500 animate-pulse' : 'text-amber-400'}`} />
@@ -288,9 +334,8 @@ function HostContent({ roomId }: { roomId: string }) {
           </div>
         </div>
 
-        {/* Red Light Winner Display */}
         <div
-          className={`rounded-3xl p-8 text-center border-2 transition-all duration-300 ${
+          className={`rounded-3xl p-8 text-center border-2 transition-all duration-300 space-y-4 ${
             room?.winner_name
               ? 'bg-red-600/20 border-red-500 shadow-[0_0_60px_rgba(239,68,68,0.6)] animate-pulse'
               : room?.status === 'open'
@@ -298,6 +343,13 @@ function HostContent({ roomId }: { roomId: string }) {
               : 'bg-slate-900 border-slate-800'
           }`}
         >
+          {room?.current_question && (
+            <div className="bg-black/30 px-6 py-4 rounded-2xl border border-white/10">
+              <p className="text-xs text-amber-400 uppercase tracking-wider mb-1">Current Question</p>
+              <h3 className="text-2xl md:text-3xl font-bold text-white">{room.current_question}</h3>
+            </div>
+          )}
+
           {room?.winner_name ? (
             <div className="space-y-2">
               <Zap className="w-12 h-12 text-red-500 mx-auto" />
@@ -307,17 +359,16 @@ function HostContent({ roomId }: { roomId: string }) {
               <h2 className="text-5xl font-black text-white">{room.winner_name}</h2>
             </div>
           ) : room?.status === 'open' ? (
-            <p className="text-emerald-400 text-2xl font-bold">
+            <p className="text-emerald-400 text-xl font-bold">
               🟢 Buzzer is Live! Waiting for players...
             </p>
           ) : (
-            <p className="text-slate-400 text-xl font-medium">
-              Press &ldquo;Unlock Buzzer&rdquo; above after finishing the question
+            <p className="text-slate-400 text-lg font-medium">
+              Type a question above and press &ldquo;Display &amp; Start&rdquo;
             </p>
           )}
         </div>
 
-        {/* Leaderboard */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
           <div className="flex items-center gap-2 text-amber-400 font-bold text-lg">
             <Trophy className="w-5 h-5" />
@@ -371,6 +422,7 @@ function HostContent({ roomId }: { roomId: string }) {
     </main>
   );
 }
+
 function HostWrapper({ params }: { params: Promise<{ roomId: string }> }) {
   const { roomId } = use(params);
   return <HostContent roomId={roomId} />;
