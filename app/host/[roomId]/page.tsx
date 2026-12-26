@@ -32,6 +32,7 @@ type Room = {
   winner_name: string | null;
   current_question: string | null;
   question_started_at: string | null;
+  submitted_answer: string | null;
 };
 
 const ROUNDS = [
@@ -233,6 +234,7 @@ function HostContent({ roomId }: { roomId: string }) {
         status: 'open',
         winner_name: null,
         winner_time: null,
+        submitted_answer: null,
       })
       .eq('id', roomId);
   };
@@ -243,7 +245,7 @@ function HostContent({ roomId }: { roomId: string }) {
     setTimerRunning(true);
     await supabase
       .from('rooms')
-      .update({ status: 'open', winner_name: null, winner_time: null, question_started_at: now })
+      .update({ status: 'open', winner_name: null, winner_time: null, question_started_at: now, submitted_answer: null })
       .eq('id', roomId);
   };
 
@@ -259,6 +261,7 @@ function HostContent({ roomId }: { roomId: string }) {
         winner_time: null,
         current_question: null,
         question_started_at: null,
+        submitted_answer: null,
       })
       .eq('id', roomId);
   };
@@ -519,6 +522,16 @@ function HostContent({ roomId }: { roomId: string }) {
                 Buzzed First! ({selectedRound.name} Round)
               </p>
               <h2 className="text-5xl font-black text-white">{room.winner_name}</h2>
+              {room.submitted_answer ? (
+  <div className="mt-4 inline-block bg-black/50 border border-amber-400/60 px-6 py-3 rounded-2xl">
+    <p className="text-xs text-amber-300 uppercase tracking-wider mb-1">Submitted Answer</p>
+    <p className="text-3xl font-black text-amber-400">{room.submitted_answer}</p>
+  </div>
+) : (
+  <p className="text-sm text-white/70 mt-2 animate-pulse">
+    Waiting for {room.winner_name} to type their answer...
+  </p>
+)}
             </div>
           ) : room?.status === 'open' ? (
             <p className="text-emerald-400 text-xl font-bold">
