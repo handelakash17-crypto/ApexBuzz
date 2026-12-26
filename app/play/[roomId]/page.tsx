@@ -1,5 +1,5 @@
 'use client';
-export const instant = false;
+
 
 import { useEffect, useState, use, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
