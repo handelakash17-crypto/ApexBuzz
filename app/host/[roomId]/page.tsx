@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, use, useRef } from 'react';
+import { useEffect, useState, use, useRef, Suspense } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Unlock, RotateCcw, Trophy, Zap, Check, X, Timer, Play, Pause } from 'lucide-react';
 
@@ -23,8 +23,7 @@ const ROUNDS = [
   { name: 'Powerplay', plus: 50, minus: -25, color: 'bg-red-600/20 text-red-400 border-red-500/40' },
 ];
 
-export default function HostPage({ params }: { params: Promise<{ roomId: string }> }) {
-  const { roomId } = use(params);
+function HostContent({ roomId }: { roomId: string }) {
   const [room, setRoom] = useState<Room | null>(null);
   const [players, setPlayers] = useState<Player[]>([]);
   const [selectedRound, setSelectedRound] = useState(ROUNDS[0]);
@@ -370,5 +369,19 @@ export default function HostPage({ params }: { params: Promise<{ roomId: string 
         </div>
       </div>
     </main>
+  );
+}
+export default function HostPage({ params }: { params: Promise<{ roomId: string }> }) {
+  const { roomId } = use(params);
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center">
+          Loading host panel...
+        </div>
+      }
+    >
+      <HostContent roomId={roomId} />
+    </Suspense>
   );
 }
