@@ -3,7 +3,22 @@
 import { useEffect, useState, use, useRef, Suspense } from 'react';
 import { supabase } from '@/lib/supabase';
 import { QRCodeCanvas } from 'qrcode.react';
-import { Unlock, RotateCcw, Trophy, Zap, Check, X, Timer, Play, Pause, Send, QrCode } from 'lucide-react';
+import confetti from 'canvas-confetti';
+import {
+  Unlock,
+  RotateCcw,
+  Trophy,
+  Zap,
+  Check,
+  X,
+  Timer,
+  Play,
+  Pause,
+  Send,
+  QrCode,
+  Flag,
+  ArrowLeft,
+} from 'lucide-react';
 
 type Player = {
   id: string;
@@ -32,6 +47,7 @@ function HostContent({ roomId }: { roomId: string }) {
   const [selectedRound, setSelectedRound] = useState(ROUNDS[0]);
   const [questionInput, setQuestionInput] = useState('');
   const [showQR, setShowQR] = useState(false);
+  const [gameOver, setGameOver] = useState(false);
 
   const joinUrl =
     typeof window !== 'undefined' ? `${window.location.origin}/?room=${roomId}` : '';
@@ -46,6 +62,31 @@ function HostContent({ roomId }: { roomId: string }) {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
     }
     return audioCtxRef.current;
+  };
+
+  // Quick burst confetti for correct answer
+  const fireConfetti = () => {
+    confetti({
+      particleCount: 90,
+      spread: 75,
+      origin: { y: 0.6 },
+    });
+  };
+
+  // Big dual-cannon celebration for final podium
+  const firePodiumConfetti = () => {
+    confetti({
+      particleCount: 120,
+      angle: 60,
+      spread: 65,
+      origin: { x: 0, y: 0.65 },
+    });
+    confetti({
+      particleCount: 120,
+      angle: 120,
+      spread: 65,
+      origin: { x: 1, y: 0.65 },
+    });
   };
 
   const playBuzzerSound = () => {
@@ -224,13 +265,98 @@ function HostContent({ roomId }: { roomId: string }) {
 
   const updateScore = async (playerId: string, currentScore: number, isCorrect: boolean) => {
     const delta = isCorrect ? selectedRound.plus : selectedRound.minus;
-    if (isCorrect) playCorrectSound();
-    else playWrongSound();
+    if (isCorrect) {
+      playCorrectSound();
+      fireConfetti();
+    } else {
+      playWrongSound();
+    }
     await supabase
       .from('players')
       .update({ score: currentScore + delta })
       .eq('id', playerId);
   };
+
+  const finishGame = () => {
+    setTimerRunning(false);
+    setGameOver(true);
+    playCorrectSound();
+    firePodiumConfetti();
+    setTimeout(firePodiumConfetti, 600);
+  };
+
+  // Final Game Over Podium Screen
+  if (gameOver) {
+    const first = players[0];
+    const second = players[1];
+    const third = players[2];
+
+    return (
+      <main className="min-h-screen bg-slate-950 text-white p-6 flex flex-col items-center justify-center">
+        <div className="w-full max-w-4xl space-y-8 text-center">
+          <div className="space-y-2">
+            <Trophy className="w-16 h-16 text-amber-400 mx-auto animate-bounce" />
+            <h1 className="text-5xl font-black bg-gradient-to-r from-amber-300 via-yellow-400 to-orange-500 bg-clip-text text-transparent">
+              Game Over!
+            </h1>
+            <p className="text-slate-400">Final Standings — Room {roomId}</p>
+          </div>
+
+          {/* Podium */}
+          <div className="flex items-end justify-center gap-4 pt-6 min-h-[260px]">
+            {/* 2nd Place */}
+            {second && (
+              <div className="flex flex-col items-center w-1/3 max-w-[180px]">
+                <p className="font-bold text-lg truncate w-full">{second.name}</p>
+                <p className="text-slate-300 font-black text-xl mb-2">{second.score} pts</p>
+                <div className="w-full h-32 bg-gradient-to-t from-slate-600 to-slate-400 rounded-t-2xl flex items-center justify-center text-4xl font-black text-slate-950 shadow-lg">
+                  2nd
+                </div>
+              </div>
+            )}
+
+            {/* 1st Place */}
+            {first && (
+              <div className="flex flex-col items-center w-1/3 max-w-[200px]">
+                <p className="font-black text-2xl text-amber-400 truncate w-full">👑 {first.name}</p>
+                <p className="text-amber-300 font-black text-2xl mb-2">{first.score} pts</p>
+                <div className="w-full h-44 bg-gradient-to-t from-amber-600 to-yellow-400 rounded-t-2xl flex items-center justify-center text-5xl font-black text-slate-950 shadow-[0_0_40px_rgba(251,191,36,0.5)]">
+                  1st
+                </div>
+              </div>
+            )}
+
+            {/* 3rd Place */}
+            {third && (
+              <div className="flex flex-col items-center w-1/3 max-w-[180px]">
+                <p className="font-bold text-lg truncate w-full">{third.name}</p>
+                <p className="text-orange-300 font-black text-xl mb-2">{third.score} pts</p>
+                <div className="w-full h-24 bg-gradient-to-t from-orange-800 to-orange-500 rounded-t-2xl flex items-center justify-center text-3xl font-black text-slate-950 shadow-lg">
+                  3rd
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap justify-center gap-4 pt-4">
+            <button
+              onClick={firePodiumConfetti}
+              className="px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold transition active:scale-95"
+            >
+              🎉 Celebrate Again
+            </button>
+            <button
+              onClick={() => setGameOver(false)}
+              className="flex items-center gap-2 px-6 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold transition active:scale-95"
+            >
+              <ArrowLeft className="w-5 h-5" />
+              Back to Game
+            </button>
+          </div>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="min-h-screen bg-slate-950 text-white p-4 md:p-6">
@@ -262,6 +388,13 @@ function HostContent({ roomId }: { roomId: string }) {
             >
               <RotateCcw className="w-5 h-5" />
               Clear & Reset
+            </button>
+            <button
+              onClick={finishGame}
+              className="flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-bold transition active:scale-95"
+            >
+              <Flag className="w-5 h-5" />
+              Finish Game
             </button>
           </div>
         </div>
