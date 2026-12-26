@@ -1,0 +1,374 @@
+'use client';
+
+import { useEffect, useState, use, useRef } from 'react';
+import { supabase } from '@/lib/supabase';
+import { Unlock, RotateCcw, Trophy, Zap, Check, X, Timer, Play, Pause } from 'lucide-react';
+
+type Player = {
+  id: string;
+  name: string;
+  score: number;
+};
+
+type Room = {
+  id: string;
+  status: string;
+  winner_name: string | null;
+};
+
+const ROUNDS = [
+  { name: 'Normal', plus: 10, minus: -5, color: 'bg-blue-600/20 text-blue-400 border-blue-500/40' },
+  { name: 'Bouncer', plus: 20, minus: -10, color: 'bg-purple-600/20 text-purple-400 border-purple-500/40' },
+  { name: 'Googly', plus: 30, minus: -15, color: 'bg-amber-600/20 text-amber-400 border-amber-500/40' },
+  { name: 'Powerplay', plus: 50, minus: -25, color: 'bg-red-600/20 text-red-400 border-red-500/40' },
+];
+
+export default function HostPage({ params }: { params: Promise<{ roomId: string }> }) {
+  const { roomId } = use(params);
+  const [room, setRoom] = useState<Room | null>(null);
+  const [players, setPlayers] = useState<Player[]>([]);
+  const [selectedRound, setSelectedRound] = useState(ROUNDS[0]);
+
+  // 30-second countdown timer
+  const [timeLeft, setTimeLeft] = useState(30);
+  const [timerRunning, setTimerRunning] = useState(false);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+
+  const getAudioCtx = () => {
+    if (!audioCtxRef.current) {
+      audioCtxRef.current = new (window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+    }
+    return audioCtxRef.current;
+  };
+
+  // Classic Buzzer Sound
+  const playBuzzerSound = () => {
+    try {
+      const ctx = getAudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(160, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(45, ctx.currentTime + 0.5);
+      gain.gain.setValueAtTime(0.3, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.5);
+    } catch {}
+  };
+
+  // Correct Answer Sound
+  const playCorrectSound = () => {
+    try {
+      const ctx = getAudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(523.25, ctx.currentTime); // C5
+      osc.frequency.setValueAtTime(659.25, ctx.currentTime + 0.12); // E5
+      osc.frequency.setValueAtTime(783.99, ctx.currentTime + 0.24); // G5
+      gain.gain.setValueAtTime(0.25, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.5);
+    } catch {}
+  };
+
+  // Wrong Answer Sound
+  const playWrongSound = () => {
+    try {
+      const ctx = getAudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(180, ctx.currentTime);
+      osc.frequency.setValueAtTime(130, ctx.currentTime + 0.2);
+      gain.gain.setValueAtTime(0.2, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.45);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.45);
+    } catch {}
+  };
+
+  // Tick Sound (for last 5 seconds)
+  const playTickSound = () => {
+    try {
+      const ctx = getAudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      gain.gain.setValueAtTime(0.15, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.08);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.08);
+    } catch {}
+  };
+
+  // Timer Logic
+  useEffect(() => {
+    if (!timerRunning) return;
+    if (timeLeft === 0) {
+      setTimerRunning(false);
+      playWrongSound();
+      return;
+    }
+    const interval = setInterval(() => {
+      setTimeLeft((prev) => {
+        const next = prev - 1;
+        if (next > 0 && next <= 5) playTickSound();
+        return next;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [timerRunning, timeLeft]);
+
+  useEffect(() => {
+    const fetchData = async () => {
+      const { data: roomData } = await supabase.from('rooms').select('*').eq('id', roomId).single();
+      if (roomData) setRoom(roomData);
+
+      const { data: playerData } = await supabase
+        .from('players')
+        .select('*')
+        .eq('room_id', roomId)
+        .order('score', { ascending: false });
+      if (playerData) setPlayers(playerData);
+    };
+
+    fetchData();
+
+    const roomChannel = supabase
+      .channel(`room-${roomId}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'rooms', filter: `id=eq.${roomId}` },
+        (payload) => {
+          const updated = payload.new as Room;
+          setRoom(updated);
+          if (updated.winner_name) {
+            playBuzzerSound();
+            setTimerRunning(false);
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'players', filter: `room_id=eq.${roomId}` },
+        () => {
+          fetchData();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(roomChannel);
+    };
+  }, [roomId]);
+
+  const unlockBuzzer = async () => {
+    setTimeLeft(30);
+    setTimerRunning(false);
+    await supabase
+      .from('rooms')
+      .update({ status: 'open', winner_name: null, winner_time: null })
+      .eq('id', roomId);
+  };
+
+  const resetBuzzer = async () => {
+    setTimeLeft(30);
+    setTimerRunning(false);
+    await supabase
+      .from('rooms')
+      .update({ status: 'waiting', winner_name: null, winner_time: null })
+      .eq('id', roomId);
+  };
+
+  const updateScore = async (playerId: string, currentScore: number, isCorrect: boolean) => {
+    const delta = isCorrect ? selectedRound.plus : selectedRound.minus;
+    if (isCorrect) playCorrectSound();
+    else playWrongSound();
+    await supabase
+      .from('players')
+      .update({ score: currentScore + delta })
+      .eq('id', playerId);
+  };
+
+  return (
+    <main className="min-h-screen bg-slate-950 text-white p-4 md:p-6">
+      <div className="max-w-4xl mx-auto space-y-5">
+        {/* Header & Buzzer Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-4 bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <div>
+            <p className="text-slate-400 text-xs uppercase tracking-wider">Room Code</p>
+            <h1 className="text-4xl font-black tracking-widest text-amber-400">{roomId}</h1>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <button
+              onClick={unlockBuzzer}
+              className="flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 font-bold transition active:scale-95"
+            >
+              <Unlock className="w-5 h-5" />
+              Unlock Buzzer
+            </button>
+            <button
+              onClick={resetBuzzer}
+              className="flex items-center gap-2 px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold transition active:scale-95"
+            >
+              <RotateCcw className="w-5 h-5" />
+              Reset
+            </button>
+          </div>
+        </div>
+
+        {/* Round Selector & 30s Timer */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Round Selector */}
+          <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl space-y-3">
+            <p className="text-xs text-slate-400 font-semibold uppercase tracking-wider">
+              Select Round (Points: +{selectedRound.plus} / {selectedRound.minus})
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {ROUNDS.map((r) => (
+                <button
+                  key={r.name}
+                  onClick={() => setSelectedRound(r)}
+                  className={`py-2 px-3 rounded-xl text-sm font-bold border transition ${
+                    selectedRound.name === r.name
+                      ? `${r.color} ring-2 ring-white/40`
+                      : 'bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-600'
+                  }`}
+                >
+                  {r.name} (+{r.plus}/{r.minus})
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 30-Second Timer */}
+          <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <Timer className={`w-8 h-8 ${timeLeft <= 5 ? 'text-red-500 animate-pulse' : 'text-amber-400'}`} />
+              <div>
+                <p className="text-xs text-slate-400 uppercase tracking-wider">Countdown</p>
+                <p className={`text-4xl font-black tabular-nums ${timeLeft <= 5 ? 'text-red-500' : 'text-white'}`}>
+                  {timeLeft}s
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setTimerRunning((prev) => !prev)}
+                className={`p-3 rounded-xl font-bold transition active:scale-95 ${
+                  timerRunning ? 'bg-amber-500 text-slate-950' : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                }`}
+                title={timerRunning ? 'Pause' : 'Start'}
+              >
+                {timerRunning ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
+              </button>
+              <button
+                onClick={() => {
+                  setTimerRunning(false);
+                  setTimeLeft(30);
+                }}
+                className="p-3 rounded-xl bg-slate-800 hover:bg-slate-700 transition active:scale-95"
+                title="Reset Timer"
+              >
+                <RotateCcw className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Red Light Winner Display */}
+        <div
+          className={`rounded-3xl p-8 text-center border-2 transition-all duration-300 ${
+            room?.winner_name
+              ? 'bg-red-600/20 border-red-500 shadow-[0_0_60px_rgba(239,68,68,0.6)] animate-pulse'
+              : room?.status === 'open'
+              ? 'bg-emerald-950/40 border-emerald-500/60'
+              : 'bg-slate-900 border-slate-800'
+          }`}
+        >
+          {room?.winner_name ? (
+            <div className="space-y-2">
+              <Zap className="w-12 h-12 text-red-500 mx-auto" />
+              <p className="text-red-400 font-semibold tracking-wider uppercase">
+                Buzzed First! ({selectedRound.name} Round)
+              </p>
+              <h2 className="text-5xl font-black text-white">{room.winner_name}</h2>
+            </div>
+          ) : room?.status === 'open' ? (
+            <p className="text-emerald-400 text-2xl font-bold">
+              🟢 Buzzer is Live! Waiting for players...
+            </p>
+          ) : (
+            <p className="text-slate-400 text-xl font-medium">
+              Press &ldquo;Unlock Buzzer&rdquo; above after finishing the question
+            </p>
+          )}
+        </div>
+
+        {/* Leaderboard */}
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+          <div className="flex items-center gap-2 text-amber-400 font-bold text-lg">
+            <Trophy className="w-5 h-5" />
+            <span>Live Scoreboard ({players.length} Players)</span>
+          </div>
+
+          {players.length === 0 ? (
+            <p className="text-slate-500 text-center py-6">
+              No players yet... share Room Code {roomId} to join!
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {players.map((p, idx) => (
+                <div
+                  key={p.id}
+                  className={`flex items-center justify-between p-4 rounded-xl border ${
+                    room?.winner_name === p.name
+                      ? 'bg-red-600/20 border-red-500'
+                      : 'bg-slate-950 border-slate-800'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="text-slate-500 font-bold w-6">#{idx + 1}</span>
+                    <span className="font-bold text-lg">{p.name}</span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="text-2xl font-black text-amber-400 min-w-[3rem] text-right">
+                      {p.score}
+                    </span>
+                    <button
+                      onClick={() => updateScore(p.id, p.score, true)}
+                      title={`+${selectedRound.plus}`}
+                      className="flex items-center gap-1 px-3 py-2 rounded-lg bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600 hover:text-white font-bold text-sm transition"
+                    >
+                      <Check className="w-4 h-4" />+{selectedRound.plus}
+                    </button>
+                    <button
+                      onClick={() => updateScore(p.id, p.score, false)}
+                      title={`${selectedRound.minus}`}
+                      className="flex items-center gap-1 px-3 py-2 rounded-lg bg-red-600/20 text-red-400 hover:bg-red-600 hover:text-white font-bold text-sm transition"
+                    >
+                      <X className="w-4 h-4" />{selectedRound.minus}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </main>
+  );
+}
