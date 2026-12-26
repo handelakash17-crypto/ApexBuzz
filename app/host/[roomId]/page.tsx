@@ -234,7 +234,7 @@ function HostContent({ roomId }: { roomId: string }) {
 
   return (
     <main className="min-h-screen bg-slate-950 text-white p-4 md:p-6">
-      <div className="max-w-4xl mx-auto space-y-5">
+      <div className="w-full space-y-5">
         {/* Header & Controls */}
         <div className="flex flex-wrap items-center justify-between gap-4 bg-slate-900 border border-slate-800 p-5 rounded-2xl">
           <div>
