@@ -18,6 +18,9 @@ import {
   QrCode,
   Flag,
   ArrowLeft,
+  Volume2,
+  VolumeX,
+  Trash2,
 } from 'lucide-react';
 
 type Player = {
@@ -42,6 +45,8 @@ const ROUNDS = [
   { name: 'Powerplay', plus: 50, minus: -25, color: 'bg-red-600/20 text-red-400 border-red-500/40' },
 ];
 
+const TIMER_OPTIONS = [10, 15, 30, 60];
+
 function HostContent({ roomId }: { roomId: string }) {
   const [room, setRoom] = useState<Room | null>(null);
   const [players, setPlayers] = useState<Player[]>([]);
@@ -49,13 +54,15 @@ function HostContent({ roomId }: { roomId: string }) {
   const [questionInput, setQuestionInput] = useState('');
   const [showQR, setShowQR] = useState(false);
   const [gameOver, setGameOver] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
 
-  const joinUrl =
-    typeof window !== 'undefined' ? `${window.location.origin}/?room=${roomId}` : '';
-
+  const [timerDuration, setTimerDuration] = useState(30);
   const [timeLeft, setTimeLeft] = useState(30);
   const [timerRunning, setTimerRunning] = useState(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
+
+  const joinUrl =
+    typeof window !== 'undefined' ? `${window.location.origin}/?room=${roomId}` : '';
 
   const getAudioCtx = () => {
     if (!audioCtxRef.current) {
@@ -65,7 +72,6 @@ function HostContent({ roomId }: { roomId: string }) {
     return audioCtxRef.current;
   };
 
-  // Quick burst confetti for correct answer
   const fireConfetti = () => {
     confetti({
       particleCount: 90,
@@ -74,7 +80,6 @@ function HostContent({ roomId }: { roomId: string }) {
     });
   };
 
-  // Big dual-cannon celebration for final podium
   const firePodiumConfetti = () => {
     confetti({
       particleCount: 120,
@@ -91,6 +96,7 @@ function HostContent({ roomId }: { roomId: string }) {
   };
 
   const playBuzzerSound = () => {
+    if (isMuted) return;
     try {
       const ctx = getAudioCtx();
       const osc = ctx.createOscillator();
@@ -108,6 +114,7 @@ function HostContent({ roomId }: { roomId: string }) {
   };
 
   const playCorrectSound = () => {
+    if (isMuted) return;
     try {
       const ctx = getAudioCtx();
       const osc = ctx.createOscillator();
@@ -126,6 +133,7 @@ function HostContent({ roomId }: { roomId: string }) {
   };
 
   const playWrongSound = () => {
+    if (isMuted) return;
     try {
       const ctx = getAudioCtx();
       const osc = ctx.createOscillator();
@@ -143,6 +151,7 @@ function HostContent({ roomId }: { roomId: string }) {
   };
 
   const playTickSound = () => {
+    if (isMuted) return;
     try {
       const ctx = getAudioCtx();
       const osc = ctx.createOscillator();
@@ -173,7 +182,7 @@ function HostContent({ roomId }: { roomId: string }) {
       });
     }, 1000);
     return () => clearInterval(interval);
-  }, [timerRunning, timeLeft]);
+  }, [timerRunning, timeLeft, isMuted]);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -218,12 +227,18 @@ function HostContent({ roomId }: { roomId: string }) {
     };
   }, [roomId]);
 
+  const handleSelectDuration = (sec: number) => {
+    setTimerDuration(sec);
+    setTimeLeft(sec);
+    setTimerRunning(false);
+  };
+
   const displayQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!questionInput.trim()) return;
 
     const now = new Date().toISOString();
-    setTimeLeft(30);
+    setTimeLeft(timerDuration);
     setTimerRunning(true);
 
     await supabase
@@ -241,16 +256,22 @@ function HostContent({ roomId }: { roomId: string }) {
 
   const unlockBuzzer = async () => {
     const now = new Date().toISOString();
-    setTimeLeft(30);
+    setTimeLeft(timerDuration);
     setTimerRunning(true);
     await supabase
       .from('rooms')
-      .update({ status: 'open', winner_name: null, winner_time: null, question_started_at: now, submitted_answer: null })
+      .update({
+        status: 'open',
+        winner_name: null,
+        winner_time: null,
+        question_started_at: now,
+        submitted_answer: null,
+      })
       .eq('id', roomId);
   };
 
   const resetBuzzer = async () => {
-    setTimeLeft(30);
+    setTimeLeft(timerDuration);
     setTimerRunning(false);
     setQuestionInput('');
     await supabase
@@ -280,6 +301,14 @@ function HostContent({ roomId }: { roomId: string }) {
       .eq('id', playerId);
   };
 
+  const kickPlayer = async (playerId: string, playerName: string) => {
+    const confirmed = window.confirm(`Remove ${playerName} from the room?`);
+    if (!confirmed) return;
+
+    await supabase.from('players').delete().eq('id', playerId);
+    setPlayers((prev) => prev.filter((p) => p.id !== playerId));
+  };
+
   const finishGame = () => {
     setTimerRunning(false);
     setGameOver(true);
@@ -288,7 +317,6 @@ function HostContent({ roomId }: { roomId: string }) {
     setTimeout(firePodiumConfetti, 600);
   };
 
-  // Final Game Over Podium Screen
   if (gameOver) {
     const first = players[0];
     const second = players[1];
@@ -305,9 +333,7 @@ function HostContent({ roomId }: { roomId: string }) {
             <p className="text-slate-400">Final Standings — Room {roomId}</p>
           </div>
 
-          {/* Podium */}
           <div className="flex items-end justify-center gap-4 pt-6 min-h-[260px]">
-            {/* 2nd Place */}
             {second && (
               <div className="flex flex-col items-center w-1/3 max-w-[180px]">
                 <p className="font-bold text-lg truncate w-full">{second.name}</p>
@@ -318,7 +344,6 @@ function HostContent({ roomId }: { roomId: string }) {
               </div>
             )}
 
-            {/* 1st Place */}
             {first && (
               <div className="flex flex-col items-center w-1/3 max-w-[200px]">
                 <p className="font-black text-2xl text-amber-400 truncate w-full">👑 {first.name}</p>
@@ -329,7 +354,6 @@ function HostContent({ roomId }: { roomId: string }) {
               </div>
             )}
 
-            {/* 3rd Place */}
             {third && (
               <div className="flex flex-col items-center w-1/3 max-w-[180px]">
                 <p className="font-bold text-lg truncate w-full">{third.name}</p>
@@ -371,6 +395,18 @@ function HostContent({ roomId }: { roomId: string }) {
             <h1 className="text-4xl font-black tracking-widest text-amber-400">{roomId}</h1>
           </div>
           <div className="flex flex-wrap gap-3">
+            <button
+              onClick={() => setIsMuted((prev) => !prev)}
+              className={`flex items-center gap-2 px-4 py-3 rounded-xl font-bold transition active:scale-95 border ${
+                isMuted
+                  ? 'bg-red-600/20 text-red-400 border-red-500/40 hover:bg-red-600/30'
+                  : 'bg-slate-800 text-emerald-400 border-slate-700 hover:bg-slate-700'
+              }`}
+              title={isMuted ? 'Unmute Sound' : 'Mute Sound'}
+            >
+              {isMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+              {isMuted ? 'Muted' : 'Sound On'}
+            </button>
             <button
               onClick={() => setShowQR((prev) => !prev)}
               className="flex items-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 font-bold transition active:scale-95"
@@ -421,7 +457,7 @@ function HostContent({ roomId }: { roomId: string }) {
           className="bg-slate-900 border border-slate-800 p-4 rounded-2xl space-y-3"
         >
           <label className="text-xs text-slate-400 font-semibold uppercase tracking-wider block">
-            Question Display (Auto-starts 30s Timer & Opens Buzzer)
+            Question Display (Auto-starts {timerDuration}s Timer & Opens Buzzer)
           </label>
           <div className="flex flex-col sm:flex-row gap-3">
             <input
@@ -441,7 +477,7 @@ function HostContent({ roomId }: { roomId: string }) {
           </div>
         </form>
 
-        {/* Round Selector & Timer */}
+        {/* Round Selector & Custom Timer */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl space-y-3">
             <p className="text-xs text-slate-400 font-semibold uppercase tracking-wider">
@@ -464,36 +500,55 @@ function HostContent({ roomId }: { roomId: string }) {
             </div>
           </div>
 
-          <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Timer className={`w-8 h-8 ${timeLeft <= 5 ? 'text-red-500 animate-pulse' : 'text-amber-400'}`} />
-              <div>
-                <p className="text-xs text-slate-400 uppercase tracking-wider">Countdown</p>
-                <p className={`text-4xl font-black tabular-nums ${timeLeft <= 5 ? 'text-red-500' : 'text-white'}`}>
-                  {timeLeft}s
-                </p>
+          <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <Timer className={`w-8 h-8 ${timeLeft <= 5 ? 'text-red-500 animate-pulse' : 'text-amber-400'}`} />
+                <div>
+                  <p className="text-xs text-slate-400 uppercase tracking-wider">Countdown</p>
+                  <p className={`text-4xl font-black tabular-nums ${timeLeft <= 5 ? 'text-red-500' : 'text-white'}`}>
+                    {timeLeft}s
+                  </p>
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setTimerRunning((prev) => !prev)}
+                  className={`p-3 rounded-xl font-bold transition active:scale-95 ${
+                    timerRunning ? 'bg-amber-500 text-slate-950' : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                  }`}
+                  title={timerRunning ? 'Pause' : 'Start'}
+                >
+                  {timerRunning ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
+                </button>
+                <button
+                  onClick={() => {
+                    setTimerRunning(false);
+                    setTimeLeft(timerDuration);
+                  }}
+                  className="p-3 rounded-xl bg-slate-800 hover:bg-slate-700 transition active:scale-95"
+                  title="Reset Timer"
+                >
+                  <RotateCcw className="w-5 h-5" />
+                </button>
               </div>
             </div>
+
+            {/* Custom Timer Selector */}
             <div className="flex gap-2">
-              <button
-                onClick={() => setTimerRunning((prev) => !prev)}
-                className={`p-3 rounded-xl font-bold transition active:scale-95 ${
-                  timerRunning ? 'bg-amber-500 text-slate-950' : 'bg-emerald-600 text-white hover:bg-emerald-700'
-                }`}
-                title={timerRunning ? 'Pause' : 'Start'}
-              >
-                {timerRunning ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
-              </button>
-              <button
-                onClick={() => {
-                  setTimerRunning(false);
-                  setTimeLeft(30);
-                }}
-                className="p-3 rounded-xl bg-slate-800 hover:bg-slate-700 transition active:scale-95"
-                title="Reset Timer"
-              >
-                <RotateCcw className="w-5 h-5" />
-              </button>
+              {TIMER_OPTIONS.map((sec) => (
+                <button
+                  key={sec}
+                  onClick={() => handleSelectDuration(sec)}
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-bold border transition ${
+                    timerDuration === sec
+                      ? 'bg-amber-500/20 text-amber-400 border-amber-500/50'
+                      : 'bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-600'
+                  }`}
+                >
+                  {sec}s
+                </button>
+              ))}
             </div>
           </div>
         </div>
@@ -523,15 +578,15 @@ function HostContent({ roomId }: { roomId: string }) {
               </p>
               <h2 className="text-5xl font-black text-white">{room.winner_name}</h2>
               {room.submitted_answer ? (
-  <div className="mt-4 inline-block bg-black/50 border border-amber-400/60 px-6 py-3 rounded-2xl">
-    <p className="text-xs text-amber-300 uppercase tracking-wider mb-1">Submitted Answer</p>
-    <p className="text-3xl font-black text-amber-400">{room.submitted_answer}</p>
-  </div>
-) : (
-  <p className="text-sm text-white/70 mt-2 animate-pulse">
-    Waiting for {room.winner_name} to type their answer...
-  </p>
-)}
+                <div className="mt-4 inline-block bg-black/50 border border-amber-400/60 px-6 py-3 rounded-2xl">
+                  <p className="text-xs text-amber-300 uppercase tracking-wider mb-1">Submitted Answer</p>
+                  <p className="text-3xl font-black text-amber-400">{room.submitted_answer}</p>
+                </div>
+              ) : (
+                <p className="text-sm text-white/70 mt-2 animate-pulse">
+                  Waiting for {room.winner_name} to type their answer...
+                </p>
+              )}
             </div>
           ) : room?.status === 'open' ? (
             <p className="text-emerald-400 text-xl font-bold">
@@ -560,7 +615,7 @@ function HostContent({ roomId }: { roomId: string }) {
               {players.map((p, idx) => (
                 <div
                   key={p.id}
-                  className={`flex items-center justify-between p-4 rounded-xl border ${
+                  className={`flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border ${
                     room?.winner_name === p.name
                       ? 'bg-red-600/20 border-red-500'
                       : 'bg-slate-950 border-slate-800'
@@ -570,8 +625,8 @@ function HostContent({ roomId }: { roomId: string }) {
                     <span className="text-slate-500 font-bold w-6">#{idx + 1}</span>
                     <span className="font-bold text-lg">{p.name}</span>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-2xl font-black text-amber-400 min-w-[3rem] text-right">
+                  <div className="flex items-center gap-2">
+                    <span className="text-2xl font-black text-amber-400 min-w-[3rem] text-right mr-2">
                       {p.score}
                     </span>
                     <button
@@ -587,6 +642,13 @@ function HostContent({ roomId }: { roomId: string }) {
                       className="flex items-center gap-1 px-3 py-2 rounded-lg bg-red-600/20 text-red-400 hover:bg-red-600 hover:text-white font-bold text-sm transition"
                     >
                       <X className="w-4 h-4" />{selectedRound.minus}
+                    </button>
+                    <button
+                      onClick={() => kickPlayer(p.id, p.name)}
+                      title={`Kick ${p.name}`}
+                      className="p-2 rounded-lg bg-slate-800 text-slate-400 hover:bg-red-600 hover:text-white transition"
+                    >
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
