@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { Zap, Crown, Users } from 'lucide-react';
@@ -11,6 +11,17 @@ export default function Home() {
   const [playerName, setPlayerName] = useState('');
   const [hostPin, setHostPin] = useState('');
   const [loading, setLoading] = useState(false);
+
+  // Auto-fill room code when player scans QR code
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const codeFromUrl = params.get('room');
+      if (codeFromUrl) {
+        setRoomCode(codeFromUrl);
+      }
+    }
+  }, []);
 
   const createRoom = async () => {
     if (hostPin !== process.env.NEXT_PUBLIC_HOST_PIN) {

@@ -2,7 +2,8 @@
 
 import { useEffect, useState, use, useRef, Suspense } from 'react';
 import { supabase } from '@/lib/supabase';
-import { Unlock, RotateCcw, Trophy, Zap, Check, X, Timer, Play, Pause, Send } from 'lucide-react';
+import { QRCodeCanvas } from 'qrcode.react';
+import { Unlock, RotateCcw, Trophy, Zap, Check, X, Timer, Play, Pause, Send, QrCode } from 'lucide-react';
 
 type Player = {
   id: string;
@@ -30,6 +31,10 @@ function HostContent({ roomId }: { roomId: string }) {
   const [players, setPlayers] = useState<Player[]>([]);
   const [selectedRound, setSelectedRound] = useState(ROUNDS[0]);
   const [questionInput, setQuestionInput] = useState('');
+  const [showQR, setShowQR] = useState(false);
+
+  const joinUrl =
+    typeof window !== 'undefined' ? `${window.location.origin}/?room=${roomId}` : '';
 
   const [timeLeft, setTimeLeft] = useState(30);
   const [timerRunning, setTimerRunning] = useState(false);
@@ -230,12 +235,20 @@ function HostContent({ roomId }: { roomId: string }) {
   return (
     <main className="min-h-screen bg-slate-950 text-white p-4 md:p-6">
       <div className="max-w-4xl mx-auto space-y-5">
+        {/* Header & Controls */}
         <div className="flex flex-wrap items-center justify-between gap-4 bg-slate-900 border border-slate-800 p-5 rounded-2xl">
           <div>
             <p className="text-slate-400 text-xs uppercase tracking-wider">Room Code</p>
             <h1 className="text-4xl font-black tracking-widest text-amber-400">{roomId}</h1>
           </div>
           <div className="flex flex-wrap gap-3">
+            <button
+              onClick={() => setShowQR((prev) => !prev)}
+              className="flex items-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 font-bold transition active:scale-95"
+            >
+              <QrCode className="w-5 h-5" />
+              {showQR ? 'Hide QR' : 'Show QR'}
+            </button>
             <button
               onClick={unlockBuzzer}
               className="flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 font-bold transition active:scale-95"
@@ -253,6 +266,20 @@ function HostContent({ roomId }: { roomId: string }) {
           </div>
         </div>
 
+        {/* QR Code Card */}
+        {showQR && joinUrl && (
+          <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl flex flex-col items-center gap-3">
+            <p className="text-sm text-slate-300 font-semibold">
+              Scan with your phone camera to join Room <span className="text-amber-400">{roomId}</span>
+            </p>
+            <div className="bg-white p-4 rounded-2xl">
+              <QRCodeCanvas value={joinUrl} size={180} />
+            </div>
+            <p className="text-xs text-slate-500 break-all">{joinUrl}</p>
+          </div>
+        )}
+
+        {/* Display Question Form */}
         <form
           onSubmit={displayQuestion}
           className="bg-slate-900 border border-slate-800 p-4 rounded-2xl space-y-3"
@@ -278,6 +305,7 @@ function HostContent({ roomId }: { roomId: string }) {
           </div>
         </form>
 
+        {/* Round Selector & Timer */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl space-y-3">
             <p className="text-xs text-slate-400 font-semibold uppercase tracking-wider">
@@ -334,6 +362,7 @@ function HostContent({ roomId }: { roomId: string }) {
           </div>
         </div>
 
+        {/* Active Question & Winner Display */}
         <div
           className={`rounded-3xl p-8 text-center border-2 transition-all duration-300 space-y-4 ${
             room?.winner_name
@@ -369,6 +398,7 @@ function HostContent({ roomId }: { roomId: string }) {
           )}
         </div>
 
+        {/* Leaderboard */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
           <div className="flex items-center gap-2 text-amber-400 font-bold text-lg">
             <Trophy className="w-5 h-5" />
