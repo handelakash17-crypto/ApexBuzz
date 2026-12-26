@@ -9,9 +9,15 @@ export default function Home() {
   const router = useRouter();
   const [roomCode, setRoomCode] = useState('');
   const [playerName, setPlayerName] = useState('');
+  const [hostPin, setHostPin] = useState('');
   const [loading, setLoading] = useState(false);
 
   const createRoom = async () => {
+    if (hostPin !== process.env.NEXT_PUBLIC_HOST_PIN) {
+      alert('Wrong Host PIN! Only the authorized host can create a room.');
+      return;
+    }
+
     setLoading(true);
     const newCode = Math.floor(1000 + Math.random() * 9000).toString();
     const { error } = await supabase
@@ -79,6 +85,13 @@ export default function Home() {
             <Crown className="w-5 h-5" />
             <span>Are you the Host?</span>
           </div>
+          <input
+            type="password"
+            placeholder="Enter Host PIN"
+            value={hostPin}
+            onChange={(e) => setHostPin(e.target.value)}
+            className="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-700 focus:border-amber-500 focus:outline-none text-white placeholder-slate-500"
+          />
           <button
             onClick={createRoom}
             disabled={loading}
