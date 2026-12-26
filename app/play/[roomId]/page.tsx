@@ -103,11 +103,21 @@ function PlayContent({ roomId }: { roomId: string }) {
   );
 }
 
-export default function PlayPage({ params }: { params: Promise<{ roomId: string }> }) {
+function PlayWrapper({ params }: { params: Promise<{ roomId: string }> }) {
   const { roomId } = use(params);
+  return <PlayContent roomId={roomId} />;
+}
+
+export default function PlayPage({ params }: { params: Promise<{ roomId: string }> }) {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-slate-950 text-white flex items-center justify-center">Loading...</div>}>
-      <PlayContent roomId={roomId} />
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center">
+          Loading...
+        </div>
+      }
+    >
+      <PlayWrapper params={params} />
     </Suspense>
   );
 }

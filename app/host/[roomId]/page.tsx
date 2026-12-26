@@ -371,8 +371,12 @@ function HostContent({ roomId }: { roomId: string }) {
     </main>
   );
 }
-export default function HostPage({ params }: { params: Promise<{ roomId: string }> }) {
+function HostWrapper({ params }: { params: Promise<{ roomId: string }> }) {
   const { roomId } = use(params);
+  return <HostContent roomId={roomId} />;
+}
+
+export default function HostPage({ params }: { params: Promise<{ roomId: string }> }) {
   return (
     <Suspense
       fallback={
@@ -381,7 +385,7 @@ export default function HostPage({ params }: { params: Promise<{ roomId: string 
         </div>
       }
     >
-      <HostContent roomId={roomId} />
+      <HostWrapper params={params} />
     </Suspense>
   );
 }
